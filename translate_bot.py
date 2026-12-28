@@ -15,7 +15,7 @@ from google.genai import types
 # --- Configuration ---
 X_USERNAME = "KarivGilad"
 FACEBOOK_PAGE_URL = "https://www.facebook.com/RabbiGiladKariv/"
-FACEBOOK_CHECK_INTERVAL_MINUTES = 15  # Uses onlyNew=True so quiet checks cost $0
+FACEBOOK_CHECK_INTERVAL_MINUTES = 4  # Uses onlyNew=True so quiet checks cost $0
 IG_USERNAME = "gilad.kariv"
 IG_ACTOR_ID = "laptime~instagram-post-scraper"
 IG_MONITOR_NAME = "kariv-instagram"
