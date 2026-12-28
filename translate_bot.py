@@ -83,4 +83,4 @@ def is_duplicate_post(new_text: str, recent_posts: list[dict[str, Any]]) -> bool
         return False
 
     new_words = set(norm_new.split())
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=DEDUP_WINDOW_
+cutoff = datetime.now(timezone.utc) - timedelta(hours=DEDUP_WINDOW_HOURS)
