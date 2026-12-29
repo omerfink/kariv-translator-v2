@@ -441,6 +441,7 @@ def translate_post(client: genai.Client, text: str) -> dict[str, str]:
         }
 
     last_exc = None
+    result = {"english": "", "arabic": ""}
     for attempt in range(3):
         try:
             response = client.models.generate_content(
@@ -453,7 +454,19 @@ def translate_post(client: genai.Client, text: str) -> dict[str, str]:
                 ),
             )
             raw = (response.text or "").strip()
-            break
+            data = json.loads(raw)
+            result = {
+                "english": str(data.get("english", "")).strip(),
+                "arabic": str(data.get("arabic", "")).strip(),
+            }
+            if result["english"] and result["arabic"]:
+                return result
+            if attempt < 2:
+                print(
+                    f"Gemini returned empty translation field "
+                    f"(en={bool(result['english'])}, ar={bool(result['arabic'])}); retrying..."
+                )
+                time.sleep(2)
         except Exception as exc:
             last_exc = exc
             if attempt < 2 and ("503" in str(exc) or "UNAVAILABLE" in str(exc) or "429" in str(exc)):
@@ -462,11 +475,9 @@ def translate_post(client: genai.Client, text: str) -> dict[str, str]:
                 time.sleep(wait)
             else:
                 raise last_exc
-    data = json.loads(raw)
-    return {
-        "english": str(data.get("english", "")).strip(),
-        "arabic": str(data.get("arabic", "")).strip(),
-    }
+    if last_exc and not (result["english"] or result["arabic"]):
+        raise last_exc
+    return result
 
 
 # --- Telegram Sender ---
@@ -593,6 +604,8 @@ def process_items(
                     item["images"],
                     "الترجمة أدناه ↓",
                 )
+            elif AR_BOT_TOKEN and AR_CHAT_ID and not translations["arabic"]:
+                print(f"WARNING: Empty Arabic translation for {platform} post {post_id}; skipped Arabic channel.")
 
             record_sent_post(state, platform, post_id, text)
             print(f"Sent {platform} post {post_id}")
