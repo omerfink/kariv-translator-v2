@@ -144,9 +144,10 @@ def fetch_x_posts(state: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
     since_id = state.get("x_last_seen_id")
     params: dict[str, Any] = {
         "max_results": 10 if since_id else 5,
-        "expansions": "attachments.media_keys,referenced_tweets.id",
-        "tweet.fields": "created_at,note_tweet,referenced_tweets,attachments",
+        "expansions": "attachments.media_keys,referenced_tweets.id,referenced_tweets.id.author_id",
+        "tweet.fields": "created_at,note_tweet,referenced_tweets,attachments,author_id",
         "media.fields": "url,preview_image_url,type",
+        "user.fields": "username",
     }
     if since_id:
         params["since_id"] = since_id
@@ -159,6 +160,7 @@ def fetch_x_posts(state: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
     includes = payload.get("includes", {})
     media_map = {m["media_key"]: m for m in includes.get("media", [])}
     ref_map = {t["id"]: t for t in includes.get("tweets", [])}
+    user_map = {u["id"]: u["username"] for u in includes.get("users", []) if "id" in u and "username" in u}
 
     is_first_run = since_id is None
     if is_first_run:
@@ -170,16 +172,24 @@ def fetch_x_posts(state: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
     items = []
     for post in raw_posts:
         post_id = post["id"]
-        text = post.get("note_tweet", {}).get("text") or post.get("text", "")
-        rt_match = re.match(r"^RT\s+(@\w+):", text)
+        raw_text = post.get("text", "")
+        text = post.get("note_tweet", {}).get("text") or raw_text
+        rt_match = re.match(r"^RT\s+@(\w+):", raw_text)
+        is_retweet = False
+        rt_handle = f"@{rt_match.group(1)}" if rt_match else ""
+        media_source = post
+
         for ref in post.get("referenced_tweets", []):
-            if ref.get("type") == "retweeted" and ref["id"] in ref_map:
-                rt = ref_map[ref["id"]]
-                rt_text = rt.get("note_tweet", {}).get("text") or rt.get("text", "")
-                if rt_match:
-                    text = f"Retweet of {rt_match.group(1)}:\n{rt_text}"
-                else:
-                    text = f"Retweet:\n{rt_text}"
+            if ref.get("type") == "retweeted":
+                is_retweet = True
+                if ref["id"] in ref_map:
+                    rt = ref_map[ref["id"]]
+                    text = rt.get("note_tweet", {}).get("text") or rt.get("text", "")
+                    rt_username = user_map.get(rt.get("author_id", ""), "")
+                    if rt_username:
+                        rt_handle = f"@{rt_username}"
+                    if rt.get("attachments", {}).get("media_keys") and not post.get("attachments", {}).get("media_keys"):
+                        media_source = rt
                 break
 
         quoted_parts = []
@@ -193,7 +203,7 @@ def fetch_x_posts(state: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
 
         image_urls = []
         has_video = False
-        for key in post.get("attachments", {}).get("media_keys", []):
+        for key in media_source.get("attachments", {}).get("media_keys", []):
             media = media_map.get(key)
             if not media:
                 continue
@@ -212,6 +222,8 @@ def fetch_x_posts(state: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
             "text": text,
             "images": image_urls[:10],
             "has_video": has_video,
+            "is_retweet": is_retweet,
+            "rt_handle": rt_handle,
         })
 
     return items, is_first_run
@@ -541,7 +553,15 @@ def process_items(
                 if item["has_video"]
                 else f"\n\nOriginal on {platform}: {item['url']}"
             )
-            en_message = f"[{platform}]\n{translations['english']}{en_footer}"
+            if item.get("is_retweet"):
+                en_header = (
+                    f"Retweet of {item['rt_handle']}:\n\n"
+                    if item.get("rt_handle")
+                    else "Retweet:\n\n"
+                )
+            else:
+                en_header = ""
+            en_message = f"{en_header}{translations['english']}{en_footer}"
             send_to_telegram(
                 EN_BOT_TOKEN,
                 EN_CHAT_ID,
@@ -557,7 +577,15 @@ def process_items(
                     if item["has_video"]
                     else f"\n\nالمنشور الأصلي على {platform}: {item['url']}"
                 )
-                ar_message = f"[{platform}]\n{translations['arabic']}{ar_footer}"
+                if item.get("is_retweet"):
+                    ar_header = (
+                        f"إعادة نشر لـ {item['rt_handle']}:\n\n"
+                        if item.get("rt_handle")
+                        else "إعادة نشر:\n\n"
+                    )
+                else:
+                    ar_header = ""
+                ar_message = f"{ar_header}{translations['arabic']}{ar_footer}"
                 send_to_telegram(
                     AR_BOT_TOKEN,
                     AR_CHAT_ID,
