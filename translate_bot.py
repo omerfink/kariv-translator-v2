@@ -144,7 +144,6 @@ def fetch_x_posts(state: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
     since_id = state.get("x_last_seen_id")
     params: dict[str, Any] = {
         "max_results": 10 if since_id else 5,
-        "exclude": "retweets",
         "expansions": "attachments.media_keys,referenced_tweets.id",
         "tweet.fields": "created_at,note_tweet,referenced_tweets,attachments",
         "media.fields": "url,preview_image_url,type",
@@ -172,6 +171,17 @@ def fetch_x_posts(state: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
     for post in raw_posts:
         post_id = post["id"]
         text = post.get("note_tweet", {}).get("text") or post.get("text", "")
+        rt_match = re.match(r"^RT\s+(@\w+):", text)
+        for ref in post.get("referenced_tweets", []):
+            if ref.get("type") == "retweeted" and ref["id"] in ref_map:
+                rt = ref_map[ref["id"]]
+                rt_text = rt.get("note_tweet", {}).get("text") or rt.get("text", "")
+                if rt_match:
+                    text = f"Retweet of {rt_match.group(1)}:\n{rt_text}"
+                else:
+                    text = f"Retweet:\n{rt_text}"
+                break
+
         quoted_parts = []
         for ref in post.get("referenced_tweets", []):
             if ref.get("type") == "quoted" and ref["id"] in ref_map:
